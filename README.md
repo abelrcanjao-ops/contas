@@ -14,7 +14,7 @@ Funciona offline e guarda os dados **somente no aparelho**.
 - **⋮ → Configurações**: tema escuro, cores, relatório do mês (PDF) e backup.
 
 ## Gastos do Dia a Dia (Apple Pay)
-No topo do app, toque em **Dia a Dia** para ver os gastos do mês por categoria e por compra, junto com o total das contas fixas.
+No topo do app, toque em **Dia a Dia** para ver os gastos do mês por categoria e por compra.
 
 As compras do Apple Pay chegam por uma automação do app **Atalhos**, que grava cada compra no arquivo `gastos.csv`:
 1. Atalhos → **Automação** → **+** → **Carteira** (ou **Transação**). Escolha o cartão, marque **Executar Imediatamente** e crie uma automação em branco.

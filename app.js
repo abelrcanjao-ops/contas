@@ -2,7 +2,7 @@
 /* Contas — controle de despesas por mês (PWA, visual iOS). Dados salvos só neste aparelho (localStorage). */
 
 // Versão do app: mudar aqui e em version.json a cada publicação
-const VERSAO_APP = '14';
+const VERSAO_APP = '15';
 
 const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 
@@ -517,12 +517,10 @@ function formGasto(editar) {
 function renderGastos() {
   const lista = gastosDoMes();
   const tot = lista.reduce((s, i) => s + parse(i.v), 0);
-  const fixas = itens().reduce((s, i) => s + parse(i.v), 0);
   el.rotulo.textContent = 'Gastos do Dia a Dia';
   el.total.textContent = moeda(tot);
   el.prog.style.display = 'none';
-  el.extra.style.display = '';
-  el.extra.replaceChildren(h('span', null, `Contas Fixas ${moeda(fixas)}`), h('span', null, `Total do Mês ${moeda(tot + fixas)}`));
+  el.extra.style.display = 'none';
   el.titulos.style.display = 'none';
   el.barra.replaceChildren(
     h('button', { class: 'btn copiar', onclick: () => el.arqGastos.click() }, '⟳ Atualizar Gastos'),
