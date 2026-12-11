@@ -2,7 +2,7 @@
 /* Contas — controle de despesas por mês (PWA, visual iOS). Dados salvos só neste aparelho (localStorage). */
 
 // Versão do app: mudar aqui e em version.json a cada publicação
-const VERSAO_APP = '13';
+const VERSAO_APP = '14';
 
 const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 
@@ -394,7 +394,16 @@ function dataDe(s) {
 
 function lerCsvGastos(txt) {
   const out = [], vistos = {};
-  for (const bruta of String(txt).replace(/^﻿/, '').split(/\r?\n/)) {
+  // Uma linha que não começa com data é continuação da anterior (ex.: o modelo de IA do
+  // atalho de Pix pode deixar uma quebra de linha depois do nome, jogando ";Pix" para baixo)
+  const linhas = [];
+  for (const l of String(txt).replace(/^﻿/, '').split(/\r?\n/)) {
+    const t = l.trim();
+    if (!t) continue;
+    if (linhas.length && !dataDe(t.split(';')[0])) linhas[linhas.length - 1] += (t.startsWith(';') ? '' : ' ') + t;
+    else linhas.push(t);
+  }
+  for (const bruta of linhas) {
     const p = bruta.split(';').map((s) => s.trim());
     if (p.length < 3) continue;
     const d = dataDe(p[0]);
@@ -419,8 +428,10 @@ function importarGastos(arquivo) {
     const lidos = lerCsvGastos(String(leitor.result));
     if (!lidos.length) { aviso('Nenhum Gasto Encontrado. Confira se é o Arquivo gastos.csv do Atalho.'); return; }
     const g = db.gastos;
-    const ids = new Set(g.itens.map((i) => i.id));
-    const novos = lidos.filter((i) => !ids.has(i.id));
+    const porId = new Map(g.itens.map((i) => [i.id, i]));
+    // linhas já importadas: atualiza o cartão (ex.: ";Pix" que antes tinha ficado na linha de baixo)
+    lidos.forEach((i) => { const ex = porId.get(i.id); if (ex && !ex.m && i.k) ex.k = i.k; });
+    const novos = lidos.filter((i) => !porId.has(i.id));
     g.itens.push(...novos);
     g.lidoEm = agoraTxt();
     salvar();
