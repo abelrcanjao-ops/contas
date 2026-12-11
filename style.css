@@ -46,6 +46,30 @@ input, select { font: inherit; color: inherit; }
 .progresso > i { display: block; background: var(--green); transition: width .3s; }
 .progresso > i + i { background: transparent; }
 
+/* alternância Contas Fixas / Dia a Dia e gastos do dia a dia */
+.seg.modo { flex: none; margin: 8px 16px 0; }
+.resumo .extra { color: var(--sec); font-size: 13px; margin-top: 6px; font-variant-numeric: tabular-nums; display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.resumo .extra span { white-space: nowrap; }
+.g-tit { margin: 16px 32px 6px; }
+.lista .grupo { margin-top: 0; }
+.cats { padding: 2px 16px; }
+.cat { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; padding: 10px 0; align-items: center; }
+.cat + .cat { border-top: .5px solid var(--sep); }
+.cat-l { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+.cat-v { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.cat-v .pct { color: var(--sec); font-weight: 400; font-size: 14px; }
+.cat-barra { grid-column: 1 / -1; height: 8px; border-radius: 4px; background: var(--fill); overflow: hidden; }
+.cat-barra i { display: block; height: 100%; border-radius: 4px; }
+.dot { flex: none; width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.gasto { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 58px; padding: 8px 16px; text-align: left; }
+.gasto + .gasto { border-top: .5px solid var(--sep); }
+.gasto:active { background: var(--fill); }
+.g-txt { flex: 1; min-width: 0; }
+.g-loja { font-weight: 500; overflow-wrap: anywhere; }
+.g-sub { color: var(--sec); font-size: 13px; margin-top: 2px; }
+.g-val { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.lin input[type="date"] { text-align: right; color: var(--tint); min-height: 44px; }
+
 /* títulos das colunas e linhas */
 .titulos, .linha { display: grid; grid-template-columns: 1fr var(--col-valor) var(--col-status) var(--col-x); align-items: center; margin: 0 16px; }
 .titulos { padding: 14px 0 6px; color: var(--sec); font-size: 13px; text-transform: uppercase; letter-spacing: .02em; text-align: center; flex: none; }

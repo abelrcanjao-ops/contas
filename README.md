@@ -13,6 +13,19 @@ Funciona offline e guarda os dados **somente no aparelho**.
 - **Segurar** uma despesa: editar. **Arrastar** a lista para os lados: trocar de mês.
 - **⋮ → Configurações**: tema escuro, cores, relatório do mês (PDF) e backup.
 
+## Gastos do Dia a Dia (Apple Pay)
+No topo do app, toque em **Dia a Dia** para ver os gastos do mês por categoria e por compra, junto com o total das contas fixas.
+
+As compras do Apple Pay chegam por uma automação do app **Atalhos**, que grava cada compra no arquivo `gastos.csv`:
+1. Atalhos → **Automação** → **+** → **Carteira** (ou **Transação**). Escolha o cartão, marque **Executar Imediatamente** e crie uma automação em branco.
+2. Ação **Texto**, com os campos separados por `;`: **Data Atual** (formato personalizado `yyyy-MM-dd HH:mm`); **Entrada do Atalho → Valor**; **Entrada do Atalho → Comerciante**; **Entrada do Atalho → Cartão ou Passe**.
+3. Ação **Anexar ao Arquivo de Texto**: arquivo `gastos.csv` na pasta Atalhos do iCloud Drive, com nova linha.
+
+No app, toque em **⟳ Atualizar Gastos** e escolha o `gastos.csv`. Compras repetidas não entram duas vezes.
+- Toque numa compra para mudar a categoria (vale para todas as compras naquela loja) ou apagá-la.
+- **+ Gasto**: lança à mão o que não passa pelo Apple Pay, como Pix e dinheiro.
+- O backup (Exportar Dados) também leva os gastos do dia a dia.
+
 ## Levar os dados do app Android
 No Android: **⋮ → Configurações → Exportar Dados** (gera `contas-backup-AAAA-MM-DD.json`).
 No iPhone: **⋮ → Configurações → Importar Dados** e escolha o arquivo.

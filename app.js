@@ -2,7 +2,7 @@
 /* Contas — controle de despesas por mês (PWA, visual iOS). Dados salvos só neste aparelho (localStorage). */
 
 // Versão do app: mudar aqui e em version.json a cada publicação
-const VERSAO_APP = '11';
+const VERSAO_APP = '12';
 
 const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 
@@ -66,7 +66,31 @@ function aviso(txt) {
 /* ---------- dados ---------- */
 
 const STORE = 'contas.v1';
-const PADRAO = { tema: 'auto', apagar: 0, pago: 0, botao: 2 };
+const PADRAO = { tema: 'auto', apagar: 0, pago: 0, botao: 2, modo: 'fixas' };
+
+// Categorias dos gastos do dia a dia (cores de sistema do iOS)
+const CATS = [['Mercado', '#34C759'], ['Alimentação', '#FF9500'], ['Combustível', '#FF3B30'], ['Farmácia', '#AF52DE'],
+  ['Transporte', '#007AFF'], ['Assinaturas', '#FFCC00'], ['Casa', '#A2845E'], ['Lazer', '#FF2D55'], ['Pix', '#30B0C7'], ['Outros', '#8E8E93']];
+const COR_CAT = Object.fromEntries(CATS);
+
+// Gastos do dia a dia: itens vindos do arquivo do Atalhos (Apple Pay) ou lançados à mão (m: true)
+function normGastos(g) {
+  const o = g && typeof g === 'object' ? g : {};
+  const itens = Array.isArray(o.itens) ? o.itens : [];
+  return {
+    itens: itens.filter((i) => i && typeof i === 'object' && /^\d{4}-\d{2}-\d{2}/.test(String(i.d))).map((i) => {
+      const it = { id: String(i.id || ''), d: String(i.d), v: String(i.v || ''), l: String(i.l || ''), k: String(i.k || '') };
+      if (i.m) it.m = true;
+      if (i.cat && COR_CAT[i.cat]) it.cat = i.cat;
+      return it;
+    }),
+    regras: o.regras && typeof o.regras === 'object' && !Array.isArray(o.regras)
+      ? Object.fromEntries(Object.entries(o.regras).filter(([, c]) => COR_CAT[c])) : {},
+    ocultos: Array.isArray(o.ocultos) ? o.ocultos.map(String) : [],
+    lidoEm: o.lidoEm ? String(o.lidoEm) : '',
+  };
+}
+
 let db = lerDb();
 
 function lerDb() {
@@ -76,10 +100,10 @@ function lerDb() {
       const config = Object.assign({}, PADRAO, d.config);
       if (!d.config || !d.config.tema) config.tema = d.config && d.config.escuro ? 'escuro' : 'auto'; // versões antigas
       delete config.escuro;
-      return { meses: d.meses, config };
+      return { meses: d.meses, config, gastos: normGastos(d.gastos) };
     }
   } catch (e) { /* vazio ou indisponível */ }
-  return { meses: {}, config: Object.assign({}, PADRAO) };
+  return { meses: {}, config: Object.assign({}, PADRAO), gastos: normGastos() };
 }
 
 function salvar() {
@@ -325,6 +349,206 @@ function trazer(y, m) {
   aviso(`Despesas de ${MESES[m]} Trazidas`);
 }
 
+/* ---------- gastos do dia a dia (Apple Pay, via automação do app Atalhos) ---------- */
+
+// O atalho grava uma linha por compra no arquivo gastos.csv: data;valor;loja;cartão
+// (data no formato yyyy-MM-dd HH:mm). O app lê esse arquivo quando você toca em "Atualizar Gastos".
+
+const REGRAS_PADRAO = [
+  ['POSTO', 'Combustível'], ['SHELL', 'Combustível'], ['IPIRANGA', 'Combustível'], ['PETROBRAS', 'Combustível'], ['COMBUST', 'Combustível'],
+  ['SUPERMERC', 'Mercado'], ['MERCADO', 'Mercado'], ['ATACAD', 'Mercado'], ['ASSAI', 'Mercado'], ['CARREFOUR', 'Mercado'], ['HORTIFRUTI', 'Mercado'], ['ACOUGUE', 'Mercado'],
+  ['RESTAUR', 'Alimentação'], ['LANCH', 'Alimentação'], ['BURGER', 'Alimentação'], ['PIZZ', 'Alimentação'], ['IFOOD', 'Alimentação'], ['PADARIA', 'Alimentação'],
+  ['CAFE', 'Alimentação'], ['MCDONALD', 'Alimentação'], ['SORVET', 'Alimentação'], ['CHURRASC', 'Alimentação'],
+  ['FARMA', 'Farmácia'], ['DROGA', 'Farmácia'], ['PAGUE MENOS', 'Farmácia'],
+  ['UBER', 'Transporte'], ['99APP', 'Transporte'], ['99 TECNOLOGIA', 'Transporte'], ['ESTACIONA', 'Transporte'],
+  ['NETFLIX', 'Assinaturas'], ['SPOTIFY', 'Assinaturas'], ['APPLE.COM', 'Assinaturas'], ['AMAZON PRIME', 'Assinaturas'], ['DISNEY', 'Assinaturas'],
+  ['CINE', 'Lazer'], ['LEROY', 'Casa'], ['CONSTRU', 'Casa'], ['MATERIAIS', 'Casa'],
+];
+const normTxt = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+const p2 = (n) => String(n).padStart(2, '0');
+
+// Categoria: a escolhida no gasto manual, senão a regra da loja, senão as regras padrão
+function categoria(it) {
+  if (it.cat && COR_CAT[it.cat]) return it.cat;
+  const n = normTxt(it.l);
+  const r = db.gastos.regras[n];
+  if (r) return r;
+  for (const [k, c] of REGRAS_PADRAO) if (n.includes(k)) return c;
+  return 'Outros';
+}
+
+// Aceita "2026-12-11 14:30" (formato do atalho) e também "11/12/2026 14:30"
+function dataDe(s) {
+  let m = String(s).match(/(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T,]+(\d{1,2}):(\d{2}))?/);
+  let y, mo, d;
+  if (m) [, y, mo, d] = m;
+  else {
+    m = String(s).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T,]+(\d{1,2}):(\d{2}))?/);
+    if (!m) return '';
+    [, d, mo, y] = m;
+  }
+  if (+mo < 1 || +mo > 12 || +d < 1 || +d > 31) return '';
+  return `${y}-${p2(mo)}-${p2(d)} ${p2(m[4] || 0)}:${m[5] || '00'}`;
+}
+
+function lerCsvGastos(txt) {
+  const out = [], vistos = {};
+  for (const bruta of String(txt).replace(/^﻿/, '').split(/\r?\n/)) {
+    const p = bruta.split(';').map((s) => s.trim());
+    if (p.length < 3) continue;
+    const d = dataDe(p[0]);
+    if (!d) continue;
+    const c = centavosDe(p[1].replace(/[^\d,.]/g, ''));
+    if (!c) continue;
+    const l = p[2] || 'Sem Nome';
+    // duas compras iguais no mesmo minuto continuam sendo duas
+    const base = `${d}|${c}|${normTxt(l)}`;
+    vistos[base] = (vistos[base] || 0) + 1;
+    out.push({ id: `a|${base}|${vistos[base]}`, d, v: canonico(c), l, k: p[3] || '' });
+  }
+  return out;
+}
+
+const agoraTxt = () => { const d = new Date(); return `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()} às ${p2(d.getHours())}:${p2(d.getMinutes())}`; };
+
+// Junta as compras do arquivo com as que já estavam no app (nada é apagado se o arquivo for mais curto)
+function importarGastos(arquivo) {
+  const leitor = new FileReader();
+  leitor.onload = () => {
+    const lidos = lerCsvGastos(String(leitor.result));
+    if (!lidos.length) { aviso('Nenhum Gasto Encontrado. Confira se é o Arquivo gastos.csv do Atalho.'); return; }
+    const g = db.gastos;
+    const ids = new Set(g.itens.map((i) => i.id));
+    const novos = lidos.filter((i) => !ids.has(i.id));
+    g.itens.push(...novos);
+    g.lidoEm = agoraTxt();
+    salvar();
+    render();
+    aviso(novos.length ? `${novos.length} ${novos.length === 1 ? 'Gasto Novo' : 'Gastos Novos'}` : 'Nenhum Gasto Novo');
+  };
+  leitor.readAsText(arquivo);
+}
+
+const prefixoMes = () => `${ano}-${p2(mes + 1)}`;
+function gastosDoMes() {
+  const pre = prefixoMes();
+  const oc = new Set(db.gastos.ocultos);
+  return db.gastos.itens.filter((i) => i.d.startsWith(pre) && !oc.has(i.id)).sort((a, b) => b.d.localeCompare(a.d));
+}
+
+function apagarGasto(it) {
+  opcoes(`Apagar "${it.l || 'Este Gasto'}"?`, ['Apagar', 'Cancelar'], [() => {
+    const g = db.gastos;
+    if (it.m) g.itens = g.itens.filter((x) => x !== it);
+    else if (!g.ocultos.includes(it.id)) g.ocultos.push(it.id); // do arquivo: fica oculto para não voltar
+    salvar();
+    render();
+  }, null]);
+}
+
+const seletorCategoria = (valor) => {
+  const s = h('select', null, ...CATS.map(([c]) => h('option', { value: c }, c)));
+  s.value = valor;
+  return s;
+};
+
+// Compra do Apple Pay: só a categoria muda, e vale para todas as compras na mesma loja
+function editarCategoria(it) {
+  const sel = seletorCategoria(categoria(it));
+  folha('Categoria', 'Salvar',
+    (corpo, fechar) => corpo.append(
+      grupo(lin('Categoria', sel)),
+      rodape(`${it.l} • ${moeda(parse(it.v))}. A Categoria Vale para Todas as Compras Nesta Loja.`),
+      grupo(linhaBotao('Apagar Gasto', () => { fechar(); apagarGasto(it); }, 'perigo'))),
+    () => { db.gastos.regras[normTxt(it.l)] = sel.value; salvar(); render(); return true; });
+}
+
+// Gasto lançado à mão (Pix, dinheiro etc.): novo ou edição
+function formGasto(editar) {
+  const ed = !!editar;
+  const onde = h('input', { type: 'text', placeholder: 'Ex.: Pix para João', autocapitalize: 'sentences', autocomplete: 'off', 'data-foco': '1' });
+  const valor = h('input', { type: 'text', inputmode: 'decimal', placeholder: 'Ex.: 35,00', autocomplete: 'off' });
+  const data = h('input', { type: 'date' });
+  const previa = h('div', { class: 'previa' });
+  const atualizar = () => { previa.textContent = '= ' + moeda(centavosDe(valor.value) / 100); };
+  valor.addEventListener('input', atualizar);
+  valor.addEventListener('blur', () => { const c = centavosDe(valor.value); valor.value = c ? nf.format(c / 100) : ''; atualizar(); });
+  const h0 = new Date();
+  const esteMes = h0.getFullYear() === ano && h0.getMonth() === mes;
+  data.value = ed ? editar.d.slice(0, 10) : `${ano}-${p2(mes + 1)}-${p2(esteMes ? h0.getDate() : 1)}`;
+  const sel = seletorCategoria(ed ? categoria(editar) : 'Pix');
+  if (ed) { onde.value = editar.l; valor.value = nf.format(parse(editar.v)); }
+  atualizar();
+
+  folha(ed ? 'Editar Gasto' : 'Novo Gasto', ed ? 'Salvar' : 'Adicionar',
+    (corpo, fechar) => corpo.append(
+      grupo(lin('Onde', onde), lin('Valor em Reais', valor)),
+      rodape(previa),
+      grupo(lin('Data', data), lin('Categoria', sel)),
+      rodape('Para o que Não Passa pelo Apple Pay, como Pix e Dinheiro.'),
+      ...(ed ? [grupo(linhaBotao('Apagar Gasto', () => { fechar(); apagarGasto(editar); }, 'perigo'))] : [])),
+    () => {
+      const c = centavosDe(valor.value);
+      if (!c) { aviso('Informe o Valor'); return false; }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(data.value)) { aviso('Informe a Data'); return false; }
+      const agora = new Date();
+      const hora = ed ? editar.d.slice(11, 16) : `${p2(agora.getHours())}:${p2(agora.getMinutes())}`;
+      const it = ed ? editar : { id: 'm' + Date.now() + Math.floor(Math.random() * 1e6), m: true, k: '' };
+      Object.assign(it, { d: `${data.value} ${hora || '00:00'}`, v: canonico(c), l: onde.value.trim() || 'Gasto', cat: sel.value });
+      if (!ed) db.gastos.itens.push(it);
+      salvar();
+      render();
+      return true;
+    });
+}
+
+function renderGastos() {
+  const lista = gastosDoMes();
+  const tot = lista.reduce((s, i) => s + parse(i.v), 0);
+  const fixas = itens().reduce((s, i) => s + parse(i.v), 0);
+  el.rotulo.textContent = 'Gastos do Dia a Dia';
+  el.total.textContent = moeda(tot);
+  el.prog.style.display = 'none';
+  el.extra.style.display = '';
+  el.extra.replaceChildren(h('span', null, `Contas Fixas ${moeda(fixas)}`), h('span', null, `Total do Mês ${moeda(tot + fixas)}`));
+  el.titulos.style.display = 'none';
+  el.barra.replaceChildren(
+    h('button', { class: 'btn copiar', onclick: () => el.arqGastos.click() }, '⟳ Atualizar Gastos'),
+    h('button', { class: 'btn', onclick: () => formGasto() }, '+ Gasto'));
+
+  const lido = db.gastos.lidoEm ? rodape(`Arquivo Lido em ${db.gastos.lidoEm}.`) : null;
+  if (!lista.length) {
+    el.conteudo.replaceChildren(h('div', { class: 'vazio' },
+      '💳\nNenhum Gasto neste Mês.\nToque em “⟳ Atualizar Gastos” e Escolha\no Arquivo gastos.csv na Pasta Atalhos\ndo iCloud Drive.'), ...(lido ? [lido] : []));
+    return;
+  }
+
+  const porCat = {};
+  lista.forEach((i) => { const c = categoria(i); porCat[c] = (porCat[c] || 0) + parse(i.v); });
+  const ordem = Object.entries(porCat).sort((a, b) => b[1] - a[1]);
+  const maior = ordem[0][1] || 1;
+  const cats = h('div', { class: 'grupo cats' }, ...ordem.map(([c, v]) => h('div', { class: 'cat' },
+    h('div', { class: 'cat-l' }, h('span', { class: 'dot', style: `background:${COR_CAT[c]}` }), h('span', null, c)),
+    h('div', { class: 'cat-v' }, moeda(v), h('span', { class: 'pct' }, ` ${Math.round((v / (tot || 1)) * 100)}%`)),
+    h('div', { class: 'cat-barra' }, h('i', { style: `width:${((v / maior) * 100).toFixed(1)}%;background:${COR_CAT[c]}` })))));
+
+  const compras = h('div', { class: 'grupo' }, ...lista.map((i) => {
+    const c = categoria(i);
+    const quando = `${i.d.slice(8, 10)}/${i.d.slice(5, 7)} às ${i.d.slice(11, 16)}`;
+    return h('button', { class: 'gasto', onclick: () => (i.m ? formGasto(i) : editarCategoria(i)) },
+      h('span', { class: 'dot', style: `background:${COR_CAT[c]}` }),
+      h('div', { class: 'g-txt' },
+        h('div', { class: 'g-loja' }, i.l || 'Sem Nome'),
+        h('div', { class: 'g-sub' }, `${quando} • ${c}${i.m ? ' • Manual' : ''}`)),
+      h('div', { class: 'g-val' }, moeda(parse(i.v))));
+  }));
+
+  el.conteudo.replaceChildren(
+    h('div', { class: 'secao-tit g-tit' }, 'Por Categoria'), cats,
+    h('div', { class: 'secao-tit g-tit' }, `Compras (${lista.length})`), compras,
+    rodape('Toque numa Compra para Mudar a Categoria.' + (db.gastos.lidoEm ? ` Arquivo Lido em ${db.gastos.lidoEm}.` : '')));
+}
+
 /* ---------- tela principal ---------- */
 
 const el = {};
@@ -338,6 +562,13 @@ function montar() {
   el.conteudo = h('div', { class: 'conteudo' });
   el.lista = h('div', { class: 'lista' }, el.conteudo);
   el.barra = h('div', { class: 'barra' });
+  el.rotulo = h('div', { class: 'rotulo' }, 'Total a Pagar');
+  el.prog = h('div', { class: 'progresso' }, el.pago, el.resto);
+  el.extra = h('div', { class: 'extra' });
+  el.titulos = h('div', { class: 'titulos' }, h('div', null, 'Despesa'), h('div', null, 'Valor'), h('div', null, 'Status'), h('div'));
+  el.modo = h('div', { class: 'seg modo' });
+  el.arqGastos = h('input', { type: 'file', accept: '.csv,.txt,text/csv,text/plain,text/comma-separated-values', style: 'display:none' });
+  el.arqGastos.addEventListener('change', () => { if (el.arqGastos.files[0]) importarGastos(el.arqGastos.files[0]); el.arqGastos.value = ''; });
 
   app.append(
     h('div', { class: 'safe-top' }),
@@ -348,13 +579,12 @@ function montar() {
         el.mes,
         h('button', { class: 'nav-ico chev', 'aria-label': 'Próximo Mês', onclick: () => mudarMes(1) }, icone(CHEV_D))),
       h('div', { class: 'nav-esp' })),
-    h('div', { class: 'resumo' },
-      h('div', { class: 'rotulo' }, 'Total a Pagar'),
-      el.total,
-      h('div', { class: 'progresso' }, el.pago, el.resto)),
-    h('div', { class: 'titulos' }, h('div', null, 'Despesa'), h('div', null, 'Valor'), h('div', null, 'Status'), h('div')),
+    el.modo,
+    h('div', { class: 'resumo' }, el.rotulo, el.total, el.prog, el.extra),
+    el.titulos,
     el.lista,
     el.barra,
+    el.arqGastos,
   );
   habilitarArrasto();
 }
@@ -419,8 +649,25 @@ function atualizarTotal() {
   el.resto.style.width = `${(1 - f) * 100}%`;
 }
 
+function trocarModo(m) {
+  if (db.config.modo === m) return;
+  db.config.modo = m;
+  salvar();
+  render();
+  el.lista.scrollTop = 0;
+}
+
 function render() {
   el.mes.textContent = `${MESES[mes]} ${ano}`;
+  const dia = db.config.modo === 'gastos';
+  el.modo.replaceChildren(
+    h('button', { class: dia ? '' : 'sel', onclick: () => trocarModo('fixas') }, 'Contas Fixas'),
+    h('button', { class: dia ? 'sel' : '', onclick: () => trocarModo('gastos') }, 'Dia a Dia'));
+  if (dia) { renderGastos(); return; }
+  el.rotulo.textContent = 'Total a Pagar';
+  el.prog.style.display = '';
+  el.extra.style.display = 'none';
+  el.titulos.style.display = '';
   atualizarTotal();
   renderBarra();
   const lista = itens();
@@ -566,6 +813,7 @@ function montarBackup() {
     versao: 1,
     exportadoEm: new Date().toISOString().slice(0, 19),
     meses: db.meses,
+    gastos: db.gastos,
     config: { tema_escuro: c.tema === 'escuro', tema: c.tema, cor_apagar: c.apagar, cor_pago: c.pago, cor_botao: c.botao },
   };
 }
@@ -615,7 +863,8 @@ function lerBackup(txt) {
     pago: idx(c.cor_pago, PAL.pago.length),
     botao: Number.isInteger(c.cor_botao) && c.cor_botao >= 0 && c.cor_botao < PAL.botao.length ? c.cor_botao : PADRAO.botao,
   };
-  return { meses, config };
+  // o backup do app Android não tem gastos do dia a dia: nesse caso ficam os que já estão no aparelho
+  return { meses, config, gastos: o.gastos ? normGastos(o.gastos) : null };
 }
 
 function importar(arquivo) {
@@ -625,7 +874,7 @@ function importar(arquivo) {
     try { novo = lerBackup(String(leitor.result)); } catch (e) { aviso('Arquivo de Backup Inválido'); return; }
     const total = Object.values(novo.meses).reduce((s, l) => s + l.length, 0);
     const aplicar = () => {
-      db = { meses: novo.meses, config: novo.config };
+      db = { meses: novo.meses, config: Object.assign({}, PADRAO, novo.config, { modo: db.config.modo }), gastos: novo.gastos || db.gastos };
       salvar();
       aplicarTema();
       renderConfig();
