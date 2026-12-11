@@ -2,7 +2,7 @@
 /* Contas — controle de despesas por mês (PWA, visual iOS). Dados salvos só neste aparelho (localStorage). */
 
 // Versão do app: mudar aqui e em version.json a cada publicação
-const VERSAO_APP = '15';
+const VERSAO_APP = '16';
 
 const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 
@@ -87,6 +87,9 @@ function normGastos(g) {
     regras: o.regras && typeof o.regras === 'object' && !Array.isArray(o.regras)
       ? Object.fromEntries(Object.entries(o.regras).filter(([, c]) => COR_CAT[c])) : {},
     ocultos: Array.isArray(o.ocultos) ? o.ocultos.map(String) : [],
+    // nomes que você deu aos lugares: nome original (normalizado) → nome novo
+    nomes: o.nomes && typeof o.nomes === 'object' && !Array.isArray(o.nomes)
+      ? Object.fromEntries(Object.entries(o.nomes).filter(([, v]) => typeof v === 'string' && v.trim()).map(([k, v]) => [k, v.trim()])) : {},
     lidoEm: o.lidoEm ? String(o.lidoEm) : '',
   };
 }
@@ -448,8 +451,11 @@ function gastosDoMes() {
   return db.gastos.itens.filter((i) => i.d.startsWith(pre) && !oc.has(i.id)).sort((a, b) => b.d.localeCompare(a.d));
 }
 
+// Nome mostrado: o que você deu ao lugar, ou o original do arquivo
+const nomeDe = (it) => (it.m ? it.l : db.gastos.nomes[normTxt(it.l)] || it.l) || 'Sem Nome';
+
 function apagarGasto(it) {
-  opcoes(`Apagar "${it.l || 'Este Gasto'}"?`, ['Apagar', 'Cancelar'], [() => {
+  opcoes(`Apagar "${nomeDe(it)}"?`, ['Apagar', 'Cancelar'], [() => {
     const g = db.gastos;
     if (it.m) g.itens = g.itens.filter((x) => x !== it);
     else if (!g.ocultos.includes(it.id)) g.ocultos.push(it.id); // do arquivo: fica oculto para não voltar
@@ -464,15 +470,29 @@ const seletorCategoria = (valor) => {
   return s;
 };
 
-// Compra do Apple Pay: só a categoria muda, e vale para todas as compras na mesma loja
+// Compra vinda do arquivo: muda o nome do lugar e a categoria, e os dois valem para
+// todas as compras nesse lugar (as que já estão e as próximas)
 function editarCategoria(it) {
+  const chave = normTxt(it.l);
+  const nome = h('input', { type: 'text', placeholder: it.l, autocapitalize: 'words', autocomplete: 'off', value: nomeDe(it) });
   const sel = seletorCategoria(categoria(it));
-  folha('Categoria', 'Salvar',
+  const original = rodape(`Nome Original: ${it.l} • ${moeda(parse(it.v))}`);
+  folha('Editar Compra', 'Salvar',
     (corpo, fechar) => corpo.append(
-      grupo(lin('Categoria', sel)),
-      rodape(`${it.l} • ${moeda(parse(it.v))}. A Categoria Vale para Todas as Compras Nesta Loja.`),
+      grupo(lin('Onde', nome), lin('Categoria', sel)),
+      original,
+      rodape('O Nome e a Categoria Valem para Todas as Compras Neste Lugar, Inclusive as Próximas.'),
       grupo(linhaBotao('Apagar Gasto', () => { fechar(); apagarGasto(it); }, 'perigo'))),
-    () => { db.gastos.regras[normTxt(it.l)] = sel.value; salvar(); render(); return true; });
+    () => {
+      const g = db.gastos;
+      const novo = nome.value.trim();
+      if (!novo || normTxt(novo) === chave) delete g.nomes[chave]; // vazio ou igual ao original: volta ao original
+      else g.nomes[chave] = novo;
+      g.regras[chave] = sel.value;
+      salvar();
+      render();
+      return true;
+    });
 }
 
 // Gasto lançado à mão (Pix, dinheiro etc.): novo ou edição
@@ -548,7 +568,7 @@ function renderGastos() {
     return h('button', { class: 'gasto', onclick: () => (i.m ? formGasto(i) : editarCategoria(i)) },
       h('span', { class: 'dot', style: `background:${COR_CAT[c]}` }),
       h('div', { class: 'g-txt' },
-        h('div', { class: 'g-loja' }, i.l || 'Sem Nome'),
+        h('div', { class: 'g-loja' }, nomeDe(i)),
         h('div', { class: 'g-sub' }, `${quando} • ${c}${i.m ? ' • Manual' : ''}`)),
       h('div', { class: 'g-val' }, moeda(parse(i.v))));
   }));
@@ -556,7 +576,7 @@ function renderGastos() {
   el.conteudo.replaceChildren(
     h('div', { class: 'secao-tit g-tit' }, 'Por Categoria'), cats,
     h('div', { class: 'secao-tit g-tit' }, `Compras (${lista.length})`), compras,
-    rodape('Toque numa Compra para Mudar a Categoria.' + (db.gastos.lidoEm ? ` Arquivo Lido em ${db.gastos.lidoEm}.` : '')));
+    rodape('Toque numa Compra para Editar o Nome ou a Categoria.' + (db.gastos.lidoEm ? ` Arquivo Lido em ${db.gastos.lidoEm}.` : '')));
 }
 
 /* ---------- tela principal ---------- */

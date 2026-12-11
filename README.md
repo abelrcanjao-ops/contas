@@ -22,7 +22,7 @@ As compras do Apple Pay chegam por uma automação do app **Atalhos**, que grava
 3. Ação **Anexar ao Arquivo de Texto**: arquivo `gastos.csv` na pasta Atalhos do iCloud Drive, com nova linha.
 
 No app, toque em **⟳ Atualizar Gastos** e escolha o `gastos.csv`. Compras repetidas não entram duas vezes.
-- Toque numa compra para mudar a categoria (vale para todas as compras naquela loja) ou apagá-la.
+- Toque numa compra para mudar o nome do lugar e a categoria (valem para todas as compras naquele lugar, inclusive as próximas) ou apagá-la.
 - **+ Gasto**: lança à mão o que não passa pelo Apple Pay, como Pix e dinheiro.
 - O backup (Exportar Dados) também leva os gastos do dia a dia.
 
