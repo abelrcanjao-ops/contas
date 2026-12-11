@@ -2,7 +2,7 @@
 /* Contas — controle de despesas por mês (PWA, visual iOS). Dados salvos só neste aparelho (localStorage). */
 
 // Versão do app: mudar aqui e em version.json a cada publicação
-const VERSAO_APP = '12';
+const VERSAO_APP = '13';
 
 const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 
@@ -373,6 +373,7 @@ function categoria(it) {
   const n = normTxt(it.l);
   const r = db.gastos.regras[n];
   if (r) return r;
+  if (normTxt(it.k) === 'PIX') return 'Pix'; // linhas gravadas pelo atalho da notificação de Pix
   for (const [k, c] of REGRAS_PADRAO) if (n.includes(k)) return c;
   return 'Outros';
 }
